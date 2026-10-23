@@ -1,0 +1,7 @@
+# Merge this site into the existing Caddyfile.
+# Direct client connections only; see README for Cloudflare proxy deployments.
+ip.example.com {
+    reverse_proxy ip-query:3000 {
+        header_up X-Forwarded-For {remote_host}
+    }
+}

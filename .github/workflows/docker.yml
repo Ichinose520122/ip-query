@@ -1,0 +1,121 @@
+name: Test and publish Docker image
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      GOTOOLCHAIN: local
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: 1.26.10
+          cache: true
+      - name: Test
+        run: go test ./...
+      - name: Vet
+        run: go vet ./...
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image with current base images
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          pull: true
+          load: true
+          push: false
+          provenance: false
+          tags: ip-query:ci
+      - name: Smoke test image without calling IPinfo
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name ip-query-smoke \
+            -p 127.0.0.1:3000:3000 \
+            -e IPINFO_TOKEN=ci-fake-token \
+            ip-query:ci
+
+          ready=false
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:3000/health > /tmp/ip-query-health.json; then
+              ready=true
+              break
+            fi
+            sleep 0.5
+          done
+          test "$ready" = true
+          jq -e '. == {"ok":true}' /tmp/ip-query-health.json
+          curl --fail --silent http://127.0.0.1:3000/ > /tmp/ip-query-index.html
+          grep -qi '<html' /tmp/ip-query-index.html
+          curl --fail --silent --dump-header /tmp/ip-query-style.headers \
+            http://127.0.0.1:3000/style.css > /tmp/ip-query-style.css
+          test -s /tmp/ip-query-style.css
+          grep -qi '^Content-Type: text/css' /tmp/ip-query-style.headers
+
+          set +e
+          timeout 10s docker run --name ip-query-no-token ip-query:ci > /tmp/ip-query-startup.log 2>&1
+          startup_status=$?
+          set -e
+          test "$startup_status" -eq 1
+          test "$(docker inspect --format '{{.State.ExitCode}}' ip-query-no-token)" -eq 1
+      - name: Container logs and cleanup
+        if: always()
+        shell: bash
+        run: |
+          docker logs ip-query-smoke 2>&1 || true
+          docker logs ip-query-no-token 2>&1 || true
+          docker rm -f ip-query-smoke ip-query-no-token 2>/dev/null || true
+      - name: Export verified image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: docker save --output "${{ runner.temp }}/ip-query-image.tar" ip-query:ci
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: ip-query-image
+          path: ${{ runner.temp }}/ip-query-image.tar
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ip-query-image
+          path: ${{ runner.temp }}
+      - name: Load verified image
+        run: docker load --input "${{ runner.temp }}/ip-query-image.tar"
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish verified image
+        env:
+          IMAGE: ghcr.io/ichinose520122/ip-query
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          docker tag ip-query:ci "$IMAGE:sha-$COMMIT_SHA"
+          docker tag ip-query:ci "$IMAGE:latest"
+          docker push "$IMAGE:sha-$COMMIT_SHA"
+          docker push "$IMAGE:latest"

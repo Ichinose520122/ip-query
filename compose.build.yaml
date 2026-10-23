@@ -1,0 +1,6 @@
+services:
+  ip-query:
+    image: ip-query:local
+    build:
+      context: .
+      dockerfile: Dockerfile

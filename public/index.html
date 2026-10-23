@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <title>魔法界地址探测魔法</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="container">
+    <header class="header">
+        <h1 class="title">🎀魔法界地址探测魔法喵🐱</h1>
+        <p class="subtitle">在这里嗅探网络世界的足迹喵 🐾</p>
+
+        <div class="current-ip-box">
+            <span class="label">喵当前的魔法界地址是🎀：</span>
+            <div id="local-ip-display" class="big-ip">获取中...喵💗</div>
+        </div>
+    </header>
+    <main class="main-content">
+        <form class="search-box" onsubmit="doQuery();return false;">
+            <div class="input-wrapper">
+                <input id="query" type="text" placeholder="输入 IP 或域名查询喵...🐾">
+            </div>
+            <button type="submit" class="btn-search">施法喵🐾</button>
+        </form>
+        <div class="result-card" id="result">
+             <p class="loading">请输入想要使用魔法探测的地址喵... ✨</p>
+        </div>
+        <section class="history-section">
+            <h2 class="section-title">最近的探测记录喵 🐾</h2>
+            <ul id="history" class="history-list">
+                <li>尚未有施法记录喵🎀</li>
+            </ul>
+        </section>
+    </main>
+    <footer class="footer">
+        <p>© 2026 Crafted with ❤️ by<span class="gemini-name"> 一ノ瀬林檎</span>♐ & ✨<span class="gemini-name">Gemini</span>♊</p>
+    </footer>
+</div>
+<script>
+let currentIP = '';
+async function render(ip){
+    const box = document.getElementById('result');
+    box.innerHTML = '<p class="loading">🏹 正在校准星际坐标...喵</p>';
+    try{
+        const res = await fetch('/api/ip?query=' + encodeURIComponent(ip), { cache:'no-store' });
+        const d = await res.json();
+        if(!d || d.error) throw new Error();
+        const anycastText = d.anycast ? ' (Anycast 🚀)' : '';
+        const isTW = (d.country === 'TW');
+        const flag = getFlagImage(d.country);
+        const countryText = isTW ? '中国台湾' : (d.country || '未知');
+        box.innerHTML =`
+		<div class="res-ip" style="margin-bottom:15px; text-align:center; color:#0d9488; font-size:1.4rem; font-weight:800;">
+            魔法界地址<br>${d.ip || ip} ${anycastText}
+        </div>
+            <div class="magic-table">
+                <div class="table-row">
+                    <div class="table-label">主机名</div>
+                    <div class="table-value">${d.hostname || '无解析记录'}</div>
+                </div>
+                <div class="table-row">
+                    <div class="table-label">国家/地区</div>
+                    <div class="table-value">${flag} ${countryText}</div>
+                </div>
+                <div class="table-row">
+                    <div class="table-label">省份/州</div>
+                    <div class="table-value">${d.region || '未知'}</div>
+                </div>
+                <div class="table-row">
+                    <div class="table-label">城市/县</div>
+                    <div class="table-value">${d.city || '未知'}</div>
+                </div>
+                <div class="table-row">
+                    <div class="table-label">运营商</div>
+                    <div class="table-value">${d.org || '未知'}</div>
+                </div>
+                <div class="table-row">
+                    <div class="table-label">星际坐标</div>
+                    <div class="table-value">${d.loc}</div>
+                </div>
+                <div class="table-row">
+                    <div class="table-label">探测状态</div>
+                    <div class="table-value"style="color:#0d9488;font-weight:bold;">
+					魔法释放成功喵✨</div>
+                </div>
+            </div>
+        `;
+		const inputField = document.getElementById('query');
+        inputField.value = "";
+        inputField.placeholder = "探测成功，魔法已就位喵！✨🐾";
+        loadHistory();
+    }catch(e){
+        box.innerHTML = '<p style="color: #ef4444;">探测魔法落空了喵...</p>';
+    }
+}
+async function loadMyIP(){
+    const localDisplay = document.getElementById('local-ip-display');
+    try{
+        const res = await fetch('/api/ip', { cache:'no-store' });
+        const d = await res.json();
+        if(!d || !d.ip) throw new Error();
+        currentIP = d.ip;
+        localDisplay.textContent = d.ip;
+        document.getElementById('query').placeholder = "" + d.ip;
+        render(d.ip);
+    }catch(e){
+        localDisplay.textContent = '无法获取 IP 喵';
+    }
+}
+function doQuery(){
+    const v = document.getElementById('query').value.trim() || currentIP;
+    if(!v) return;
+    render(v);
+}
+async function loadHistory(){
+    const ul = document.getElementById('history');
+    try{
+        const res = await fetch('/api/history', { cache:'no-store' });
+        const list = await res.json();
+        ul.innerHTML = '';
+        if(!list || !list.length){
+            ul.innerHTML = '<li>暂无记录喵</li>';
+            return;
+        }
+        list.forEach(item => {
+            const li = document.createElement('li');
+            li.textContent = `${item.ip}（${item.country || ''} ${item.city || ''}）`;
+            li.onclick = () => render(item.ip);
+            ul.appendChild(li);
+        });
+    }catch(e){
+        ul.innerHTML = '<li>历史记录加载失败喵</li>';
+    }
+}
+function getFlagImage(countryCode) {
+    if (!countryCode || typeof countryCode !== 'string') return '🏳️';
+
+    let code = countryCode.toUpperCase();
+    if (code === 'TW') code = 'CN';
+    const codePoints = code
+        .split('')
+        .map(char => (127397 + char.charCodeAt(0)).toString(16))
+        .join('-');
+    return `<img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@latest/assets/svg/${codePoints}.svg"
+                 onerror="this.src='https://cdn.jsdelivr.net/gh/twitter/twemoji@latest/assets/svg/1f1fa-1f1f3.svg'"
+                 style="
+                    vertical-align: middle;
+                    margin-right: 8px;
+                    width: 22px;
+                    height: auto;
+                    filter: drop-shadow(0 1px 1px rgba(0,0,0,0.05));
+                 "
+                 alt="${code}">`;
+}
+loadMyIP();
+loadHistory();
+</script>
+</body>
+</html>
