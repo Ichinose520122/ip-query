@@ -19,6 +19,8 @@ import (
 )
 
 //go:embed public/index.html public/style.css
+//go:embed public/favicon.ico public/favicon.svg public/favicon-96x96.png public/apple-touch-icon.png
+//go:embed public/site.webmanifest public/web-app-manifest-192x192.png public/web-app-manifest-512x512.png
 var frontend embed.FS
 
 const historyLimit = 10
@@ -114,14 +116,28 @@ func newRouter(token string, client *http.Client, baseURL string) *gin.Engine {
 	})
 	for route, asset := range map[string]string{
 		"/": "public/index.html", "/index.html": "public/index.html", "/style.css": "public/style.css",
+		"/favicon.ico": "public/favicon.ico", "/favicon.svg": "public/favicon.svg",
+		"/favicon-96x96.png": "public/favicon-96x96.png", "/apple-touch-icon.png": "public/apple-touch-icon.png",
+		"/site.webmanifest":             "public/site.webmanifest",
+		"/web-app-manifest-192x192.png": "public/web-app-manifest-192x192.png",
+		"/web-app-manifest-512x512.png": "public/web-app-manifest-512x512.png",
 	} {
 		content, err := frontend.ReadFile(asset)
 		if err != nil {
 			panic(err)
 		}
 		contentType := "text/html; charset=utf-8"
-		if strings.HasSuffix(asset, ".css") {
+		switch {
+		case strings.HasSuffix(asset, ".css"):
 			contentType = "text/css; charset=utf-8"
+		case strings.HasSuffix(asset, ".png"):
+			contentType = "image/png"
+		case strings.HasSuffix(asset, ".ico"):
+			contentType = "image/x-icon"
+		case strings.HasSuffix(asset, ".svg"):
+			contentType = "image/svg+xml"
+		case strings.HasSuffix(asset, ".webmanifest"):
+			contentType = "application/manifest+json"
 		}
 		r.GET(route, func(c *gin.Context) {
 			c.Header("Cache-Control", "no-cache")

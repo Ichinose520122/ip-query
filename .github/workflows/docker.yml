@@ -65,6 +65,12 @@ jobs:
           test -s /tmp/ip-query-style.css
           grep -qi '^Content-Type: text/css' /tmp/ip-query-style.headers
 
+          for asset in favicon.ico favicon.svg favicon-96x96.png apple-touch-icon.png \
+            site.webmanifest web-app-manifest-192x192.png web-app-manifest-512x512.png; do
+            curl --fail --silent "http://127.0.0.1:3000/$asset" > "/tmp/$asset"
+            cmp "public/$asset" "/tmp/$asset"
+          done
+
           set +e
           timeout 10s docker run --name ip-query-no-token ip-query:ci > /tmp/ip-query-startup.log 2>&1
           startup_status=$?

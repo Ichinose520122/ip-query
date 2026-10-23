@@ -120,6 +120,10 @@ func TestFrontendAndHealthDoNotCallUpstream(t *testing.T) {
 	for _, test := range []struct{ path, contains string }{
 		{"/", "<!DOCTYPE html>"}, {"/index.html", "<!DOCTYPE html>"},
 		{"/style.css", ".container"}, {"/health", `"ok":true`},
+		{"/favicon.ico", "\x00\x00\x01\x00"}, {"/favicon.svg", "<svg"},
+		{"/favicon-96x96.png", "\x89PNG\r\n"}, {"/apple-touch-icon.png", "\x89PNG\r\n"},
+		{"/site.webmanifest", "/web-app-manifest-192x192.png"},
+		{"/web-app-manifest-192x192.png", "\x89PNG\r\n"}, {"/web-app-manifest-512x512.png", "\x89PNG\r\n"},
 	} {
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, test.path, nil))
@@ -135,7 +139,7 @@ func TestFrontendAndHealthDoNotCallUpstream(t *testing.T) {
 		}
 	}
 	files, err := frontend.ReadDir("public")
-	if err != nil || len(files) != 2 || files[0].Name() != "index.html" || files[1].Name() != "style.css" {
-		t.Fatal("frontend must contain only index.html and style.css")
+	if err != nil || len(files) != 9 {
+		t.Fatal("frontend must contain the page, stylesheet, and seven icon/manifest assets")
 	}
 }
