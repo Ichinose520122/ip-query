@@ -20,6 +20,14 @@ jobs:
       CGO_ENABLED: "0"
     steps:
       - uses: actions/checkout@v4
+      - name: Validate deployment configurations
+        env:
+          IPINFO_TOKEN: ci-fake-token
+        run: |
+          docker compose -f compose.yaml config --quiet
+          docker compose -f compose.nginx.yaml config --quiet
+          docker compose -f compose.yaml -f compose.build.yaml config --quiet
+          docker compose -f compose.nginx.yaml -f compose.build.yaml config --quiet
       - uses: actions/setup-go@v5
         with:
           go-version: 1.26.10

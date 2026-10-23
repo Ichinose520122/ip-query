@@ -24,7 +24,12 @@ docker pull ghcr.io/ichinose520122/ip-query:latest
 
 ## 部署
 
-部署需要 Docker Compose、已有的 Caddy 实例和外部 Docker 网络 `caddy-proxy`。应用通过该网络向 Caddy 提供 `3000` 端口，默认不映射宿主机端口。
+部署需要 Docker Compose，并支持以下两种入口方式。两种 Compose 文件独立使用，按现有入口选择其一。
+
+| 入口方式 | Compose 文件 | 后端连接方式 |
+| --- | --- | --- |
+| Docker 中的 Caddy | `compose.yaml` | 通过外部网络 `caddy-proxy` 访问 `ip-query:3000`，不映射宿主机端口。 |
+| 安装在宿主机上的 Nginx | `compose.nginx.yaml` | 通过 `127.0.0.1:3000` 访问后端，端口仅绑定宿主机回环地址。 |
 
 ```bash
 git clone https://github.com/Ichinose520122/ip-query.git
@@ -43,6 +48,8 @@ IPINFO_TOKEN=your_ipinfo_token
 | `IPINFO_TOKEN` | 是 | IPinfo 访问 Token；为空时 Compose 拒绝启动，直接运行程序或镜像时程序退出。 |
 
 `.env` 不应提交到版本库。Token 不写入前端文件、Dockerfile 或镜像构建参数。
+
+### Caddy 入口
 
 确认现有 Caddy 已加入 `caddy-proxy` 网络：
 
@@ -78,16 +85,66 @@ ip.example.com {
 
 域名使用 Cloudflare 代理时，Caddy 的直接连接来源是 Cloudflare 节点，不能直接套用上述真实 IP 处理方式。应先在现有 Caddy 中限定可信 Cloudflare 代理来源，再将校验后的客户端地址传入应用；仅根据请求中的 `CF-Connecting-IP` 或 `X-Forwarded-For` 取值而不校验来源会允许地址伪造。
 
+### Nginx 前端与 Docker 后端
+
+此方式适用于 Nginx 直接安装在宿主机上的部署。`compose.nginx.yaml` 使用与上述配置相同的镜像、环境变量和容器安全选项，将后端映射到 `127.0.0.1:3000`，不依赖 `caddy-proxy` 网络。
+
+```bash
+docker compose -f compose.nginx.yaml pull
+docker compose -f compose.nginx.yaml up -d
+docker compose -f compose.nginx.yaml logs --tail=100 ip-query
+```
+
+将仓库的 `public` 目录作为 Nginx 站点目录，或将其中全部文件复制到现有站点目录，并确保 Nginx 运行用户具有读取权限。该目录包含首页、样式、站点图标和网站清单。
+
+将以下配置合并到现有 HTTPS `server` 块；`root` 应替换为实际前端目录。已有相同路径的 `location` 应修改原配置，避免重复定义。完整片段见 [`nginx.conf.example`](nginx.conf.example)。
+
+```nginx
+location / {
+    root /opt/ip-query/public;
+    index index.html;
+    try_files $uri $uri/ =404;
+}
+
+location /api/ {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_connect_timeout 5s;
+    proxy_read_timeout 15s;
+}
+```
+
+`proxy_pass` 地址末尾不添加 `/`，以保留后端所需的 `/api/` 路径。Nginx 覆盖客户端提交的 `X-Forwarded-For`；前方存在 Cloudflare 或其他反向代理时，应先配置可信代理与真实客户端地址解析。不得直接使用未经校验的转发头。
+
+校验并重新加载 Nginx：
+
+```bash
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+Nginx 在容器中运行时，容器内的 `127.0.0.1` 不指向宿主机，此示例不适用，应改用共享 Docker 网络连接后端。HTTPS 证书和 HTTP 跳转由现有 Nginx 站点负责。
+
 ## 更新与本地构建
 
-更新已部署的镜像：
+使用 Caddy 入口时，更新已部署的镜像：
 
 ```bash
 docker compose pull
 docker compose up -d
 ```
 
-如需固定版本，可将 `compose.yaml` 中镜像标签改为对应的 `sha-<完整提交 SHA>`。
+使用 Nginx 入口时：
+
+```bash
+docker compose -f compose.nginx.yaml pull
+docker compose -f compose.nginx.yaml up -d
+```
+
+Nginx 提供的前端文件需单独更新：执行 `git pull` 更新仓库；如前端曾复制到其他目录，还需将更新后的 `public` 文件同步到站点目录。
+
+如需固定版本，可将所选 Compose 文件中镜像标签改为对应的 `sha-<完整提交 SHA>`。
 
 从当前源码构建并启动：
 
@@ -96,7 +153,7 @@ docker compose -f compose.yaml -f compose.build.yaml build --pull
 docker compose -f compose.yaml -f compose.build.yaml up -d --pull never
 ```
 
-本地构建同样通过 `.env` 提供运行时 Token，并接入现有的 `caddy-proxy` 网络。
+以上本地构建命令适用于 Caddy 入口。使用 Nginx 入口时，将其中的 `-f compose.yaml` 替换为 `-f compose.nginx.yaml`。两种方式均通过 `.env` 提供运行时 Token。
 
 ## 接口
 
