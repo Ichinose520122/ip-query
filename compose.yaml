@@ -7,7 +7,7 @@ services:
     expose:
       - "3000"
     networks:
-      - caddy-proxy
+      - ichinose-proxy
     read_only: true
     cap_drop:
       - ALL
@@ -15,5 +15,5 @@ services:
       - no-new-privileges:true
 
 networks:
-  caddy-proxy:
+  ichinose-proxy:
     external: true

@@ -28,7 +28,7 @@ docker pull ghcr.io/ichinose520122/ip-query:latest
 
 | 入口方式 | Compose 文件 | 后端连接方式 |
 | --- | --- | --- |
-| Docker 中的 Caddy | `compose.yaml` | 通过外部网络 `caddy-proxy` 访问 `ip-query:3000`，不映射宿主机端口。 |
+| Docker 中的 Caddy | `compose.yaml` | 通过外部网络 `ichinose-proxy` 访问 `ip-query:3000`，不映射宿主机端口。 |
 | 安装在宿主机上的 Nginx | `compose.nginx.yaml` | 通过 `127.0.0.1:3000` 访问后端，端口仅绑定宿主机回环地址。 |
 
 ```bash
@@ -51,16 +51,16 @@ IPINFO_TOKEN=your_ipinfo_token
 
 ### Caddy 入口
 
-确认现有 Caddy 已加入 `caddy-proxy` 网络：
+确认现有 Caddy 已加入 `ichinose-proxy` 网络：
 
 ```bash
-docker network inspect caddy-proxy
+docker network inspect ichinose-proxy
 ```
 
 如果该网络尚不存在，先创建，并将现有 Caddy 服务加入该外部网络：
 
 ```bash
-docker network create caddy-proxy
+docker network create ichinose-proxy
 ```
 
 拉取镜像并启动：
@@ -71,7 +71,22 @@ docker compose up -d
 docker compose logs --tail=100 ip-query
 ```
 
-将以下站点配置合并到现有 Caddyfile，替换域名后按现有流程校验并重新加载配置。项目不启动额外的 Caddy 服务。
+使用 [ichinose-blog](https://github.com/Ichinose520122/ichinose-blog) 统一代理时，在博客目录的 `.env` 中选择空闲编号，添加或更新以下条目。镜像内置 HTML、样式和 API，整个域名直接代理至容器内部的 3000 端口。
+
+```dotenv
+SITE_1=ip.example.com,ip-query,3000
+```
+
+在博客目录执行 `sh deploy/proxy.sh reload` 使修改生效。不要在 Caddyfile 或 `sites/*.caddy` 重复声明该域名。更新旧部署的外部网络后，在 IP 查询项目目录执行 `docker compose up -d` 使容器接入新网络。
+
+若遇到 502，在博客目录运行以下命令。第一条通过容器网络检查上游，第二条检查实际域名。两次检查均不消耗 IPinfo 配额。
+
+```sh
+docker compose exec -T caddy wget -qO- http://ip-query:3000/health
+curl -fsS https://ip.example.com/health
+```
+
+使用手工维护的 Caddyfile 时，可将以下站点配置合并到现有文件，替换域名后校验并重载。项目不启动额外的 Caddy 服务。
 
 ```caddyfile
 ip.example.com {
@@ -87,7 +102,7 @@ ip.example.com {
 
 ### Nginx 前端与 Docker 后端
 
-此方式适用于 Nginx 直接安装在宿主机上的部署。`compose.nginx.yaml` 使用与上述配置相同的镜像、环境变量和容器安全选项，将后端映射到 `127.0.0.1:3000`，不依赖 `caddy-proxy` 网络。
+此方式适用于 Nginx 直接安装在宿主机上的部署。`compose.nginx.yaml` 使用与上述配置相同的镜像、环境变量和容器安全选项，将后端映射到 `127.0.0.1:3000`，不依赖 `ichinose-proxy` 网络。
 
 ```bash
 docker compose -f compose.nginx.yaml pull
